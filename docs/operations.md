@@ -66,6 +66,21 @@ Prefer the admin list endpoint for ACP dashboards; use SQL for ad hoc ops.
 
 Pair with per-user state in `discord_user_sync_states` and bulk runs in `discord_sync_runs`.
 
+## Discord API reachability and timeouts
+
+Outbound calls to Discord (role lists, member updates, webhooks) use bounded HTTP timeouts and translate connection failures into `DiscordApiException` (HTTP **502** on admin JSON routes such as `GET /discord/admin/discord-roles`).
+
+| Env variable | Default | Purpose |
+|--------------|---------|---------|
+| `DISCORD_API_TIMEOUT` | `10` | Total seconds to wait for a Discord HTTP response |
+| `DISCORD_API_CONNECT_TIMEOUT` | `5` | Seconds to wait for TCP/TLS connect |
+| `DISCORD_API_RETRY_TIMES` | `5` | Laravel HTTP client retries on HTTP 429 only |
+| `DISCORD_API_RETRY_MAX_WAIT` | `5` | Max seconds to sleep per 429; larger `Retry-After` values fail fast with 429 |
+
+Blank or invalid timeout env values fall back to the defaults (never `0`, which would mean “wait forever”).
+
+**What administrators see:** If Discord is down, DNS fails, or the network stalls, role-mapping pages receive **502** JSON with a short `message` (for example `Could not reach Discord: …`) within about `DISCORD_API_TIMEOUT` seconds — not a silent 30s hang and generic **500**. When Discord returns rate limits with a very large `Retry-After`, the package stops immediately instead of holding a PHP worker or queue process for hours.
+
 ## Observability
 
 ### Structured logging

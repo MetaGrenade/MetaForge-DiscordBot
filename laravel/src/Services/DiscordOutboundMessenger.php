@@ -56,6 +56,8 @@ class DiscordOutboundMessenger
     {
         $this->withOutboundLimit(function () use ($webhookUrl, $payload) {
             Http::asJson()
+                ->timeout((int) config('discord.api_timeout', 10))
+                ->connectTimeout((int) config('discord.api_connect_timeout', 5))
                 ->post($webhookUrl, $payload)
                 ->throw();
 

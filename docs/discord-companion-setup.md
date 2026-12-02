@@ -74,9 +74,14 @@ DISCORD_WEBHOOK_URL=              # optional default channel webhook for notific
 DISCORD_ROLE_SYNC_ENABLED=true
 DISCORD_SCHEDULE_STALE_SYNC=true
 DISCORD_API_BASE=https://discord.com/api/v10
+DISCORD_API_TIMEOUT=10
+DISCORD_API_CONNECT_TIMEOUT=5
+DISCORD_API_RETRY_TIMES=5
+DISCORD_API_RETRY_MAX_WAIT=5
 ```
 
 - [ ] `APP_URL` must be the URL the **bot** and **Discord** can reach in each environment (use HTTPS + public URL in production for slash commands and webhooks).
+- [ ] When Discord is unreachable, admin pages that load guild roles (`GET /discord/admin/discord-roles`) answer **502** with a readable `message` within the configured timeouts — see [operations.md](./operations.md#discord-api-reachability-and-timeouts).
 
 Optional published config (`config/discord.php`): set `admin_middleware` / `user_middleware` to MetaForge `web`, `auth`, and ACP gates — see [laravel-vue-integration.md](https://github.com/MetaGrenade/MetaForge-DiscordBot/blob/main/docs/laravel-vue-integration.md).
 
