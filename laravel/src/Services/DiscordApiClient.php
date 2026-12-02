@@ -2,10 +2,13 @@
 
 namespace MetaForge\Discord\Services;
 
+use Closure;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class DiscordApiClient
 {
@@ -27,7 +30,7 @@ class DiscordApiClient
      */
     public function getGuildMember(string $guildId, string $userId): ?array
     {
-        $response = $this->request()->get("/guilds/{$guildId}/members/{$userId}");
+        $response = $this->send(fn (): Response => $this->request()->get("/guilds/{$guildId}/members/{$userId}"));
 
         if ($response->status() === 404) {
             return null;
@@ -42,9 +45,9 @@ class DiscordApiClient
      */
     public function modifyGuildMemberRoles(string $guildId, string $userId, array $roleIds): array
     {
-        $response = $this->request()->patch("/guilds/{$guildId}/members/{$userId}", [
+        $response = $this->send(fn (): Response => $this->request()->patch("/guilds/{$guildId}/members/{$userId}", [
             'roles' => array_values(array_unique($roleIds)),
-        ]);
+        ]));
 
         return $this->decode($response);
     }
@@ -54,7 +57,7 @@ class DiscordApiClient
      */
     public function getCurrentUser(): array
     {
-        $response = $this->request()->get('/users/@me');
+        $response = $this->send(fn (): Response => $this->request()->get('/users/@me'));
 
         return $this->decode($response);
     }
@@ -64,7 +67,7 @@ class DiscordApiClient
      */
     public function listGuildRoles(string $guildId): array
     {
-        $response = $this->request()->get("/guilds/{$guildId}/roles");
+        $response = $this->send(fn (): Response => $this->request()->get("/guilds/{$guildId}/roles"));
         /** @var list<array<string, mixed>> $roles */
         $roles = $this->decode($response);
 
@@ -77,7 +80,7 @@ class DiscordApiClient
      */
     public function createMessage(string $channelId, array $payload): array
     {
-        $response = $this->request()->post("/channels/{$channelId}/messages", $payload);
+        $response = $this->send(fn (): Response => $this->request()->post("/channels/{$channelId}/messages", $payload));
 
         return $this->decode($response);
     }
@@ -91,10 +94,10 @@ class DiscordApiClient
         string $name,
         int $autoArchiveDurationMinutes = 1440,
     ): array {
-        $response = $this->request()->post("/channels/{$channelId}/messages/{$messageId}/threads", [
+        $response = $this->send(fn (): Response => $this->request()->post("/channels/{$channelId}/messages/{$messageId}/threads", [
             'name' => $name,
             'auto_archive_duration' => $autoArchiveDurationMinutes,
-        ]);
+        ]));
 
         return $this->decode($response);
     }
@@ -105,21 +108,36 @@ class DiscordApiClient
             throw new DiscordApiException('DISCORD_BOT_TOKEN is not configured.');
         }
 
+        $retryMaxWait = max(1, (int) config('discord.api_retry_max_wait', 5));
+        $apiTimeout = max(1, (int) config('discord.api_timeout', 10));
+        $connectTimeout = max(1, (int) config('discord.api_connect_timeout', 5));
+
         return Http::baseUrl($this->apiBase)
             ->acceptJson()
             ->asJson()
             ->withToken($this->botToken, 'Bot')
+            ->timeout($apiTimeout)
+            ->connectTimeout($connectTimeout)
             ->retry(
                 times: (int) config('discord.api_retry_times', 5),
-                sleepMilliseconds: function (int $attempt, \Throwable $exception) {
+                sleepMilliseconds: function (int $attempt, \Throwable $exception) use ($retryMaxWait) {
                     if ($exception instanceof RequestException) {
                         $response = $exception->response;
 
                         if ($response->status() === 429) {
                             $retryAfter = $response->header('Retry-After');
+
+                            if (is_numeric($retryAfter) && (int) $retryAfter > $retryMaxWait) {
+                                throw new DiscordApiException(
+                                    'Discord API rate limited (Retry-After: '.$retryAfter.' seconds exceeds cap of '.$retryMaxWait.' seconds).',
+                                    429,
+                                    is_array($response->json()) ? $response->json() : null,
+                                );
+                            }
+
                             $seconds = is_numeric($retryAfter) ? (int) $retryAfter : min(30, $attempt * 2);
 
-                            return max(1000, $seconds * 1000);
+                            return max(1000, min($seconds, $retryMaxWait) * 1000);
                         }
                     }
 
@@ -129,6 +147,28 @@ class DiscordApiClient
                     && $exception->response->status() === 429,
                 throw: false,
             );
+    }
+
+    private function send(Closure $request): Response
+    {
+        try {
+            return $request();
+        } catch (ConnectionException $exception) {
+            throw new DiscordApiException(
+                'Could not reach Discord: '.$this->connectionFailureSummary($exception),
+                0,
+                null,
+                $exception,
+            );
+        }
+    }
+
+    private function connectionFailureSummary(ConnectionException $exception): string
+    {
+        $message = trim($exception->getMessage());
+        $firstLine = Str::before($message, "\n");
+
+        return Str::limit($firstLine !== '' ? $firstLine : $message, 300);
     }
 
     /**
@@ -143,10 +183,19 @@ class DiscordApiClient
             return $json;
         }
 
+        $json = $response->json();
+        $body = $response->body();
+
+        if (is_array($json) && isset($json['message']) && is_string($json['message'])) {
+            $errorMessage = 'Discord API request failed: '.$json['message'];
+        } else {
+            $errorMessage = 'Discord API request failed: '.Str::limit($body, 300);
+        }
+
         throw new DiscordApiException(
-            'Discord API request failed: '.$response->body(),
+            $errorMessage,
             $response->status(),
-            $response->json(),
+            is_array($json) ? $json : null,
         );
     }
 }

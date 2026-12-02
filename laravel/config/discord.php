@@ -1,5 +1,19 @@
 <?php
 
+$discordPositiveInt = static function (mixed $value, int $default): int {
+    if ($value === null || $value === '') {
+        return $default;
+    }
+
+    if (! is_numeric($value)) {
+        return $default;
+    }
+
+    $parsed = (int) $value;
+
+    return $parsed > 0 ? $parsed : $default;
+};
+
 return [
 
     /*
@@ -72,6 +86,12 @@ return [
     'role_sync_chunk_size' => (int) env('DISCORD_ROLE_SYNC_CHUNK_SIZE', 100),
 
     'api_retry_times' => (int) env('DISCORD_API_RETRY_TIMES', 5),
+
+    'api_timeout' => $discordPositiveInt(env('DISCORD_API_TIMEOUT'), 10),
+
+    'api_connect_timeout' => $discordPositiveInt(env('DISCORD_API_CONNECT_TIMEOUT'), 5),
+
+    'api_retry_max_wait' => $discordPositiveInt(env('DISCORD_API_RETRY_MAX_WAIT'), 5),
 
     'api_rate_limit_per_minute' => (int) env('DISCORD_API_RATE_LIMIT_PER_MINUTE', 50),
 

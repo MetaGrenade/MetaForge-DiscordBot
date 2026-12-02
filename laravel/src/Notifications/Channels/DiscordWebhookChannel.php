@@ -41,6 +41,10 @@ class DiscordWebhookChannel
 
         unset($message['webhook_url']);
 
-        Http::asJson()->post($webhookUrl, $message)->throw();
+        Http::asJson()
+            ->timeout((int) config('discord.api_timeout', 10))
+            ->connectTimeout((int) config('discord.api_connect_timeout', 5))
+            ->post($webhookUrl, $message)
+            ->throw();
     }
 }
