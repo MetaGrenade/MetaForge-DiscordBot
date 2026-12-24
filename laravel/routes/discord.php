@@ -8,6 +8,7 @@ use MetaForge\Discord\Http\Controllers\BotEventController;
 use MetaForge\Discord\Http\Controllers\BotMemberController;
 use MetaForge\Discord\Http\Controllers\ModerationBotController;
 use MetaForge\Discord\Http\Controllers\SupportTicketBotController;
+use MetaForge\Discord\Http\Middleware\RequireAuthenticatedUser;
 
 Route::middleware(['api', 'discord.bot'])
     ->prefix('discord/bot')
@@ -20,7 +21,7 @@ Route::middleware(['api', 'discord.bot'])
         Route::post('moderation', [ModerationBotController::class, 'ingest']);
     });
 
-Route::middleware(array_merge(config('discord.admin_middleware', ['api']), []))
+Route::middleware([...(array) config('discord.admin_middleware'), RequireAuthenticatedUser::class])
     ->prefix(config('discord.admin_route_prefix', 'discord/admin'))
     ->group(function () {
         Route::get('role-mappings', [RoleMappingController::class, 'index']);
@@ -38,7 +39,7 @@ Route::middleware(array_merge(config('discord.admin_middleware', ['api']), []))
         Route::get('discord-roles', [SyncAdminController::class, 'discordRoles']);
     });
 
-Route::middleware(array_merge(config('discord.user_middleware', ['api']), []))
+Route::middleware([...(array) config('discord.user_middleware'), RequireAuthenticatedUser::class])
     ->prefix(config('discord.user_route_prefix', 'discord/user'))
     ->group(function () {
         Route::get('notification-preferences', [NotificationPreferenceController::class, 'show']);

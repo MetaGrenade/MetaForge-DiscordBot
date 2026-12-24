@@ -58,28 +58,74 @@ class SupportTicketMirrorService
             ['channel_id' => $channelId],
         );
 
-        if ($record->thread_id) {
-            $this->messenger->sendToThread($record->thread_id, $message);
+        if ($record->thread_id && $this->postInThread($record, $message)) {
             $record->update(['last_event_type' => $payload->kind]);
 
             return;
         }
 
-        $posted = $this->messenger->sendToChannel($channelId, $message);
-        $starterMessageId = $posted['message_id'] ?? null;
+        // Saved before the thread is made: if making it fails, the retry goes on from here and does not post the starter again.
+        $isStarter = ! $record->starter_message_id;
 
-        if ($starterMessageId === null || $starterMessageId === '') {
-            return;
+        if ($isStarter) {
+            $posted = $this->messenger->sendToChannel($channelId, $message);
+
+            if (empty($posted['message_id'])) {
+                return;
+            }
+
+            $record->update(['channel_id' => $channelId, 'starter_message_id' => $posted['message_id']]);
         }
 
-        $threadName = sprintf('ticket-%d', $payload->ticketId);
-        $thread = $this->messenger->startThreadFromMessage($channelId, $starterMessageId, $threadName);
-
         $record->update([
-            'starter_message_id' => $starterMessageId,
-            'thread_id' => $thread['thread_id'] ?? null,
+            'thread_id' => $this->startThread($record, $payload->ticketId),
             'last_event_type' => $payload->kind,
         ]);
+
+        // A starter left by an earlier attempt may be about another event, so this one is still to be told. For the same event it is a
+        // repeat inside the thread, which is better than an event nobody sees.
+        if (! $isStarter && $record->thread_id) {
+            $this->messenger->sendToThread($record->thread_id, $message);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @return bool false when the thread is gone, and forgotten
+     */
+    private function postInThread(DiscordSupportTicketThread $record, array $message): bool
+    {
+        try {
+            $this->messenger->sendToThread((string) $record->thread_id, $message);
+
+            return true;
+        } catch (DiscordApiException $exception) {
+            if ($exception->discordCode() !== DiscordApiException::UNKNOWN_CHANNEL) {
+                throw $exception;
+            }
+        }
+
+        $record->update(['thread_id' => null, 'starter_message_id' => null]);
+
+        return false;
+    }
+
+    private function startThread(DiscordSupportTicketThread $record, int $ticketId): ?string
+    {
+        $starter = (string) $record->starter_message_id;
+
+        try {
+            $thread = $this->messenger->startThreadFromMessage((string) $record->channel_id, $starter, sprintf('ticket-%d', $ticketId));
+        } catch (DiscordApiException $exception) {
+            // Made by an attempt whose answer never reached us. A thread has the id of the message it was started from.
+            if ($exception->discordCode() === DiscordApiException::THREAD_ALREADY_CREATED) {
+                return $starter;
+            }
+
+            throw $exception;
+        }
+
+        return $thread['thread_id'] !== '' ? $thread['thread_id'] : null;
     }
 
     /**

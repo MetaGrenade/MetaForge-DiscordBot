@@ -19,7 +19,7 @@ class ModerationBotController
             'actor_id' => ['nullable', 'integer', 'min:1'],
             'subject_label' => ['nullable', 'string', 'max:255'],
             'reason_excerpt' => ['nullable', 'string', 'max:500'],
-            'url' => ['nullable', 'string', 'max:2048'],
+            'url' => ['nullable', 'string', 'url:http,https', 'max:2048'],
         ]);
 
         $payload = $extractor->fromWebhook($data);

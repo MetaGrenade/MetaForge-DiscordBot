@@ -15,7 +15,7 @@ class AdminApiTest extends TestCase
     {
         parent::setUp();
 
-        config()->set('discord.admin_middleware', []);
+        $this->actingAs(TestUser::query()->create(['name' => 'Staff', 'email' => 'staff@example.test']));
     }
 
     public function test_role_mapping_crud(): void

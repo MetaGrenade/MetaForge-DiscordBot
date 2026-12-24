@@ -10,29 +10,6 @@ use Spatie\Permission\Models\Role;
 
 class BotMemberApiTest extends TestCase
 {
-    private function signedPost(string $path, array $payload)
-    {
-        config()->set('discord.bot_shared_secret', 'secret');
-
-        $body = json_encode($payload, JSON_THROW_ON_ERROR);
-        $timestamp = (string) time();
-        $signature = hash_hmac('sha256', $timestamp.'.'.$body, 'secret');
-
-        return $this->call(
-            'POST',
-            $path,
-            [],
-            [],
-            [],
-            [
-                'CONTENT_TYPE' => 'application/json',
-                'HTTP_X_DISCORD_BOT_TIMESTAMP' => $timestamp,
-                'HTTP_X_DISCORD_BOT_SIGNATURE' => $signature,
-            ],
-            $body,
-        );
-    }
-
     public function test_link_status_for_linked_member(): void
     {
         $user = TestUser::query()->create(['name' => 'Caleb', 'email' => 'c@example.test']);
@@ -46,7 +23,8 @@ class BotMemberApiTest extends TestCase
             'discord_user_id' => '111222333444555666',
         ])->assertOk()
             ->assertJsonPath('linked', true)
-            ->assertJsonPath('user.name', 'Caleb');
+            ->assertJsonPath('user.name', 'Caleb')
+            ->assertJsonMissingPath('user.email');
     }
 
     public function test_roles_for_linked_member(): void

@@ -4,7 +4,9 @@ namespace MetaForge\Discord\Tests\Feature;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use MetaForge\Discord\Jobs\SendDiscordWelcomeMessageJob;
+use MetaForge\Discord\Services\WelcomeMessageService;
 use MetaForge\Discord\Tests\TestCase;
 
 class WelcomeMessageTest extends TestCase
@@ -49,8 +51,24 @@ class WelcomeMessageTest extends TestCase
         Http::fake();
 
         $job = new SendDiscordWelcomeMessageJob('999');
-        $job->handle(app(\MetaForge\Discord\Services\WelcomeMessageService::class));
+        $job->handle(app(WelcomeMessageService::class));
 
         Http::assertNothingSent();
+    }
+
+    public function test_the_welcome_calls_a_member_by_the_name_the_site_uses(): void
+    {
+        config()->set('discord.bot_token', 'token');
+        config()->set('discord.welcome_enabled', true);
+        config()->set('discord.welcome_channel_id', '777');
+        config()->set('discord.welcome_message_template', 'Hi {user_name}');
+        Http::fake();
+        // MetaForger's users have a nickname and no name.
+        Schema::table('test_users', fn ($table) => $table->string('nickname')->nullable());
+        $this->linkedUser('900', '')->forceFill(['nickname' => '[Win](https://evil.test)'])->save();
+
+        app(WelcomeMessageService::class)->sendForMember('900');
+
+        Http::assertSent(fn ($request) => $request['content'] === 'Hi \\[Win\\]\\(https\\://evil.test\\)');
     }
 }

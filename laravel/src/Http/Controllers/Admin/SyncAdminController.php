@@ -13,6 +13,8 @@ use MetaForge\Discord\Services\DiscordApiClient;
 use MetaForge\Discord\Services\DiscordApiException;
 use MetaForge\Discord\Services\DiscordSyncFailureService;
 use MetaForge\Discord\Services\RoleSyncService;
+use MetaForge\Discord\Support\DiscordBotPresence;
+use MetaForge\Discord\Support\DiscordGuildResolver;
 
 class SyncAdminController extends Controller
 {
@@ -25,9 +27,10 @@ class SyncAdminController extends Controller
 
         return response()->json([
             'running' => $running,
-            'stale_linked_users' => $sync->staleLinkedUserIds()->count(),
+            'stale_linked_users' => $sync->staleLinkedUserCount(),
             'unresolved_failures' => DiscordSyncFailure::query()->whereNull('resolved_at')->count(),
             'latest_run' => $latestRun,
+            'bot' => DiscordBotPresence::status(),
         ]);
     }
 
@@ -58,7 +61,7 @@ class SyncAdminController extends Controller
     public function retryFailures(Request $request, DiscordSyncFailureService $service): JsonResponse
     {
         $validated = $request->validate([
-            'ids' => ['sometimes', 'array'],
+            'ids' => ['sometimes', 'array', 'max:500'],
             'ids.*' => ['integer'],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:500'],
             'dry_run' => ['sometimes', 'boolean'],
@@ -105,9 +108,9 @@ class SyncAdminController extends Controller
         return response()->json(['queued' => true, 'user_id' => $userId]);
     }
 
-    public function discordRoles(DiscordApiClient $client): JsonResponse
+    public function discordRoles(DiscordApiClient $client, DiscordGuildResolver $guilds): JsonResponse
     {
-        $guildId = (string) config('discord.guild_id');
+        $guildId = (string) $guilds->primaryGuildId();
 
         if ($guildId === '') {
             return response()->json(['message' => 'DISCORD_GUILD_ID is not configured.'], 422);

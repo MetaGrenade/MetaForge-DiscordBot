@@ -6,15 +6,14 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Queue\SerializesModels;
+use MetaForge\Discord\Jobs\Concerns\RetriesDiscordWork;
+use MetaForge\Discord\Jobs\Middleware\HandleDiscordApiErrors;
 use MetaForge\Discord\Services\WelcomeMessageService;
 
 class SendDiscordWelcomeMessageJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    public int $tries = 3;
+    use Dispatchable, InteractsWithQueue, Queueable, RetriesDiscordWork, SerializesModels;
 
     public function __construct(
         public string $discordUserId,
@@ -25,7 +24,7 @@ class SendDiscordWelcomeMessageJob implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [new RateLimited('discord-outbound')];
+        return [new HandleDiscordApiErrors];
     }
 
     public function handle(WelcomeMessageService $welcome): void

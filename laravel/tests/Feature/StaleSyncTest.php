@@ -7,8 +7,6 @@ use MetaForge\Discord\Models\DiscordRoleMapping;
 use MetaForge\Discord\Models\DiscordUserSyncState;
 use MetaForge\Discord\Services\RoleSyncService;
 use MetaForge\Discord\Tests\TestCase;
-use MetaForge\Discord\Tests\TestSocialAccount;
-use MetaForge\Discord\Tests\TestUser;
 use Spatie\Permission\Models\Role;
 
 class StaleSyncTest extends TestCase
@@ -24,12 +22,7 @@ class StaleSyncTest extends TestCase
                 ->push(['user' => ['id' => '1']], 200),
         ]);
 
-        $user = TestUser::query()->create(['name' => 'G', 'email' => 'g@example.test']);
-        TestSocialAccount::query()->create([
-            'user_id' => $user->id,
-            'provider' => 'discord',
-            'provider_id' => '123123123123123123',
-        ]);
+        $user = $this->linkedUser('123123123123123123');
 
         Role::findOrCreate('member');
         $user->assignRole('member');

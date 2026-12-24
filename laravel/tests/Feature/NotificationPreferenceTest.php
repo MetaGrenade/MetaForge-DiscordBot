@@ -3,12 +3,12 @@
 namespace MetaForge\Discord\Tests\Feature;
 
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Http;
 use MetaForge\Discord\Contracts\DiscordNotifiableNotification;
 use MetaForge\Discord\Models\DiscordNotificationPreference;
 use MetaForge\Discord\Notifications\Channels\DiscordWebhookChannel;
 use MetaForge\Discord\Tests\TestCase;
 use MetaForge\Discord\Tests\TestUser;
-use Illuminate\Support\Facades\Http;
 
 class NotificationPreferenceTest extends TestCase
 {
@@ -16,7 +16,6 @@ class NotificationPreferenceTest extends TestCase
     {
         parent::setUp();
 
-        config()->set('discord.user_middleware', []);
         config()->set('discord.default_webhook_url', 'https://discord.com/api/webhooks/test');
     }
 

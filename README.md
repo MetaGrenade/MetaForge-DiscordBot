@@ -77,7 +77,7 @@ Set `METAFORGE_WEBHOOK_URL` to your app base URL (the package exposes `POST /dis
 
 ### 4. Discord → app role sync (phase 3)
 
-- Gateway forwards **`guildMemberUpdate`** as `guild.member.update` when mapped Discord roles change.
+- Gateway forwards **`guildMemberUpdate`** as `guild.member.update` when Discord roles change, and `guildMemberRemove` as `guild.member.remove`.
 - Enable per mapping: `sync_from_discord=true` on `discord_role_mappings`.
 - Conflict policy: `DISCORD_INBOUND_CONFLICT_POLICY=discord_wins` (default) or `app_wins`.
 - Security overview: [docs/security.md](docs/security.md).
@@ -102,11 +102,7 @@ MetaForger ACP wiring steps: [docs/laravel-vue-integration.md](docs/laravel-vue-
 
 Operations (DLQ retry, observability, multi-guild): [docs/operations.md](docs/operations.md).
 
-### 6. Support ticket hook (stub)
-
-See [docs/support-tickets.md](docs/support-tickets.md) for optional `support.ticket.*` wiring and bot event types.
-
-### 7. Notifications
+### 6. Notifications
 
 Register the channel in MetaForge and implement `toDiscord()` on notifications:
 
@@ -128,6 +124,8 @@ public function toDiscord(object $notifiable): array
 }
 ```
 
+A notification that implements `DiscordNotifiableNotification` is for one member and goes to them as a direct message, if they opted in.
+
 Optional env (phase 2):
 
 ```env
@@ -137,7 +135,7 @@ DISCORD_ADMIN_ROUTE_PREFIX=discord/admin
 DISCORD_USER_ROUTE_PREFIX=discord/user
 ```
 
-### 6. Community features (phase 4)
+### 7. Community features (phase 4)
 
 - **Support ticket mirroring** — staff channel embeds (+ optional thread-per-ticket), configurable MetaForge events or signed `POST /discord/bot/support-tickets`. Docs: [docs/support-tickets.md](docs/support-tickets.md).
 - **Forum / RSS cross-post** — queue new threads or poll forum RSS into Discord. Docs: [docs/forum-crosspost.md](docs/forum-crosspost.md).
@@ -190,7 +188,7 @@ Bot-only details: [bot/README.md](bot/README.md). The bot does **not** need Redi
 make test
 # or:
 cd laravel && composer install && composer test
-cd ../bot && npm install && npm run typecheck
+cd ../bot && npm ci && npm run typecheck && npm test
 ```
 
 First-time helper:
@@ -198,6 +196,8 @@ First-time helper:
 ```bash
 make setup    # npm ci in bot/ + setup-check.sh
 ```
+
+`composer.json` at the root is what the VCS install above reads. Its `require` has to match `laravel/composer.json`; `scripts/check-manifests.sh` (CI) checks that.
 
 ## License
 

@@ -2,7 +2,9 @@
 /node_modules/
 /.env
 /.env.local
+/composer.lock
 /laravel/vendor/
+/laravel/composer.lock
 /laravel/.phpunit.cache/
 /laravel/.phpunit.result.cache
 /bot/node_modules/

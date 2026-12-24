@@ -14,4 +14,19 @@ services:
     env_file:
       - ./bot/.env
     restart: unless-stopped
+    # Longer than the bot takes to deliver the events that are still waiting.
+    stop_grace_period: 15s
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     # Discord gateway is outbound-only; no published ports required.

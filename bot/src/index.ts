@@ -1,234 +1,142 @@
 import 'dotenv/config';
-import { Client, Events, GatewayIntentBits, REST, Routes, SlashCommandBuilder } from 'discord.js';
-import { postSignedMetaForgeRequest } from './metaforgeApi.js';
-import { postMetaForgeEvent } from './metaforgeWebhook.js';
+import { writeFile } from 'node:fs/promises';
+import { Client, Events, GatewayIntentBits, Partials, REST, Routes } from 'discord.js';
+import { commandDefinitions, Cooldown, handleCommand } from './commands.js';
+import { loadConfig } from './config.js';
+import { EventQueue } from './eventQueue.js';
+import { memberLeft, roleUpdate } from './memberEvents.js';
+import { postSigned, type Payload } from './metaforgeApi.js';
 
-const botToken = process.env.DISCORD_BOT_TOKEN;
-const guildId = process.env.DISCORD_GUILD_ID;
-const applicationId = process.env.DISCORD_APPLICATION_ID;
-const metaforgeWebhookUrl = process.env.METAFORGE_WEBHOOK_URL;
-const metaforgeWebhookSecret = process.env.METAFORGE_WEBHOOK_SECRET;
+/** MetaForger shows the bot as offline after ten minutes without a word from it. */
+const HEARTBEAT_MS = 4 * 60_000;
+const HEALTH_FILE_MS = 30_000;
+/** Docker kills a container ten seconds after asking it to stop. */
+const DRAIN_MS = 8_000;
 
-if (!botToken) {
-  throw new Error('DISCORD_BOT_TOKEN is required');
-}
+const EVENTS_PATH = '/discord/bot/events';
 
-/** Narrowed bot token (required at startup). */
-const discordToken: string = botToken;
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
-});
+async function main(): Promise<void> {
+  const config = loadConfig(process.env);
+  config.warnings.forEach((warning) => console.warn(warning));
 
-type LinkStatusResponse = {
-  linked: boolean;
-  discord_user_id: string;
-  user?: { id: number; name: string; email?: string | null };
-};
+  const { metaforge, guildId, applicationId } = config;
+  const queue = metaforge && new EventQueue({ send: (event) => postSigned(metaforge, EVENTS_PATH, event) });
+  const forward = (key: string, type: string, payload: Payload): void => void queue?.push(key, type, payload);
+  const isOurs = (id: string): boolean => guildId === null || id === guildId;
 
-type RolesResponse = {
-  linked: boolean;
-  discord_user_id: string;
-  spatie_roles?: string[];
-  mapped_discord_roles?: string[];
-};
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+    // Without it discord.js says nothing of members it has not seen since it started, which is most of them in a large server.
+    partials: [Partials.GuildMember],
+    allowedMentions: { parse: [] },
+  });
 
-async function registerCommands(): Promise<void> {
-  if (!applicationId || !guildId) {
-    console.warn('Skipping slash command registration (DISCORD_APPLICATION_ID or DISCORD_GUILD_ID missing).');
-    return;
-  }
+  client.once(Events.ClientReady, (ready) => {
+    console.log(`Logged in as ${ready.user.tag}`);
+    if (guildId && !ready.guilds.cache.has(guildId)) {
+      console.warn(`This bot is not in the server ${guildId} (DISCORD_GUILD_ID): invite it first.`);
+    }
+    forward('bot', 'bot.ready', { guild_id: guildId, bot_user: ready.user.id });
+  });
 
-  const commands = [
-    new SlashCommandBuilder().setName('ping').setDescription('Check whether the MetaForger Discord bot is online.'),
-    new SlashCommandBuilder()
-      .setName('link')
-      .setDescription('Show whether your Discord account is linked to MetaForger.'),
-    new SlashCommandBuilder()
-      .setName('roles')
-      .setDescription('Show your MetaForger roles and mapped Discord roles (read-only).'),
-    new SlashCommandBuilder()
-      .setName('ticket')
-      .setDescription('Staff: fetch a short support ticket summary from MetaForger.')
-      .addIntegerOption((option) =>
-        option.setName('id').setDescription('MetaForger support ticket ID').setRequired(true),
-      ),
-  ].map((command) => command.toJSON());
+  client.on(Events.GuildMemberAdd, (member) => {
+    if (isOurs(member.guild.id)) {
+      forward(member.id, 'guild.member.add', { discord_user_id: member.id, guild_id: member.guild.id });
+    }
+  });
 
-  const rest = new REST({ version: '10' }).setToken(discordToken);
-  await rest.put(Routes.applicationGuildCommands(applicationId, guildId), { body: commands });
-}
+  client.on(Events.GuildMemberUpdate, (previous, member) => {
+    const payload = isOurs(member.guild.id) ? roleUpdate(previous, member) : null;
+    if (payload) {
+      forward(member.id, 'guild.member.update', payload);
+    }
+  });
 
-client.once(Events.ClientReady, async (readyClient) => {
-  console.log(`Logged in as ${readyClient.user.tag}`);
+  client.on(Events.GuildMemberRemove, (member) => {
+    if (isOurs(member.guild.id)) {
+      forward(member.id, 'guild.member.remove', memberLeft(member));
+    }
+  });
 
-  if (metaforgeWebhookUrl && metaforgeWebhookSecret) {
-    try {
-      await postMetaForgeEvent(metaforgeWebhookUrl, metaforgeWebhookSecret, 'bot.ready', {
-        guild_id: guildId ?? null,
-        bot_user: readyClient.user.id,
+  const cooldown = new Cooldown(3_000);
+  client.on(Events.InteractionCreate, (interaction) => {
+    if (interaction.isChatInputCommand()) {
+      handleCommand(interaction, { metaforge, cooldown }).catch((error: unknown) => {
+        console.error(`/${interaction.commandName} could not be answered:`, messageOf(error));
       });
-    } catch (error) {
-      console.error('Failed to notify MetaForge:', error);
     }
-  }
-});
+  });
 
-client.on(Events.GuildMemberUpdate, async (previous, member) => {
-  if (guildId && member.guild.id !== guildId) {
-    return;
-  }
+  // An "error" event that nobody listens to ends the process. discord.js reconnects by itself.
+  client.on(Events.Error, (error) => console.error('Discord client error:', error.message));
+  client.on(Events.ShardError, (error) => console.error('Discord connection error:', error.message));
 
-  if (!metaforgeWebhookUrl || !metaforgeWebhookSecret) {
-    return;
-  }
-
-  const previousRoles = previous.roles.cache.map((role) => role.id).sort();
-  const nextRoles = member.roles.cache.map((role) => role.id).sort();
-
-  if (previousRoles.join(',') === nextRoles.join(',')) {
-    return;
-  }
-
-  try {
-    await postMetaForgeEvent(metaforgeWebhookUrl, metaforgeWebhookSecret, 'guild.member.update', {
-      discord_user_id: member.id,
-      guild_id: member.guild.id,
-      roles: nextRoles,
-      previous_roles: previousRoles,
-    });
-  } catch (error) {
-    console.error('Failed to forward guild.member.update:', error);
-  }
-});
-
-client.on(Events.GuildMemberAdd, async (member) => {
-  if (guildId && member.guild.id !== guildId) {
-    return;
-  }
-
-  if (!metaforgeWebhookUrl || !metaforgeWebhookSecret) {
-    return;
-  }
-
-  try {
-    await postMetaForgeEvent(metaforgeWebhookUrl, metaforgeWebhookSecret, 'guild.member.add', {
-      discord_user_id: member.id,
-      guild_id: member.guild.id,
-    });
-  } catch (error) {
-    console.error('Failed to forward guild.member.add:', error);
-  }
-});
-
-client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isChatInputCommand()) {
-    return;
-  }
-
-  if (interaction.commandName === 'ping') {
-    await interaction.reply({ content: 'MetaForger Discord bot is online.', ephemeral: true });
-    return;
-  }
-
-  if (interaction.commandName === 'ticket') {
-    if (!metaforgeWebhookUrl || !metaforgeWebhookSecret) {
-      await interaction.reply({
-        content: 'MetaForger API is not configured on this bot.',
-        ephemeral: true,
-      });
-      return;
-    }
-
-    const ticketId = interaction.options.getInteger('id', true);
-    const memberRoleIds =
-      interaction.member && 'roles' in interaction.member && 'cache' in interaction.member.roles
-        ? interaction.member.roles.cache.map((role) => role.id)
-        : [];
-
-    await interaction.deferReply({ ephemeral: true });
-
-    try {
-      const data = await postSignedMetaForgeRequest<{ ok: boolean; summary?: string; message?: string }>(
-        metaforgeWebhookUrl,
-        metaforgeWebhookSecret,
-        '/discord/bot/support-tickets/summary',
-        {
-          discord_user_id: interaction.user.id,
-          ticket_id: ticketId,
-          member_role_ids: memberRoleIds,
-        },
-      );
-
-      if (!data.ok) {
-        await interaction.editReply(data.message ?? 'Could not load ticket summary.');
-        return;
-      }
-
-      await interaction.editReply(data.summary ?? 'No summary returned.');
-    } catch (error) {
-      console.error('Failed /ticket command:', error);
-      await interaction.editReply('Could not reach MetaForger or you are not authorized.');
-    }
-
-    return;
-  }
-
-  if (interaction.commandName === 'link' || interaction.commandName === 'roles') {
-    if (!metaforgeWebhookUrl || !metaforgeWebhookSecret) {
-      await interaction.reply({
-        content: 'MetaForger API is not configured on this bot (METAFORGE_WEBHOOK_URL / METAFORGE_WEBHOOK_SECRET).',
-        ephemeral: true,
-      });
-      return;
-    }
-
-    await interaction.deferReply({ ephemeral: true });
-
-    try {
-      if (interaction.commandName === 'link') {
-        const data = await postSignedMetaForgeRequest<LinkStatusResponse>(
-          metaforgeWebhookUrl,
-          metaforgeWebhookSecret,
-          '/discord/bot/members/link-status',
-          { discord_user_id: interaction.user.id },
-        );
-
-        if (!data.linked) {
-          await interaction.editReply(
-            'Your Discord account is **not linked** to MetaForger. Sign in at the site with Discord OAuth to link.',
-          );
-          return;
+  const timers: NodeJS.Timeout[] = [];
+  if (metaforge) {
+    timers.push(
+      setInterval(() => {
+        if (client.isReady()) {
+          postSigned(metaforge, EVENTS_PATH, { type: 'bot.heartbeat' }).catch((error: unknown) => {
+            console.error('Heartbeat failed:', messageOf(error));
+          });
         }
-
-        const label = data.user?.name ?? `user #${data.user?.id ?? '?'}`;
-        await interaction.editReply(`Your Discord account is linked to MetaForger as **${label}**.`);
-        return;
-      }
-
-      const data = await postSignedMetaForgeRequest<RolesResponse>(
-        metaforgeWebhookUrl,
-        metaforgeWebhookSecret,
-        '/discord/bot/members/roles',
-        { discord_user_id: interaction.user.id },
-      );
-
-      if (!data.linked) {
-        await interaction.editReply('Link your Discord account via MetaForger OAuth before checking roles.');
-        return;
-      }
-
-      const spatie = data.spatie_roles?.length ? data.spatie_roles.join(', ') : '(none)';
-      const mapped = data.mapped_discord_roles?.length ? data.mapped_discord_roles.join(', ') : '(none)';
-      await interaction.editReply(
-        `**MetaForger roles:** ${spatie}\n**Mapped Discord role IDs:** ${mapped}\n\nRole changes are applied by MetaForger; this command is read-only.`,
-      );
-    } catch (error) {
-      console.error(`Failed ${interaction.commandName} command:`, error);
-      await interaction.editReply('Could not reach MetaForger. Try again later or contact staff.');
-    }
+      }, HEARTBEAT_MS),
+    );
   }
-});
+  const { healthFile } = config;
+  if (healthFile) {
+    const touch = (): void => {
+      if (client.isReady()) {
+        writeFile(healthFile, '').catch((error: unknown) => console.error('Health file:', messageOf(error)));
+      }
+    };
+    client.once(Events.ClientReady, touch);
+    timers.push(setInterval(touch, HEALTH_FILE_MS));
+  }
 
-await registerCommands();
-await client.login(discordToken);
+  let stopping = false;
+  const stop = async (reason: string, exitCode: number): Promise<void> => {
+    if (stopping) {
+      return;
+    }
+    stopping = true;
+    console.log(`Stopping: ${reason}`);
+    timers.forEach((timer) => clearInterval(timer));
+    await client.destroy().catch(() => undefined);
+    const lost = (await queue?.close(DRAIN_MS)) ?? 0;
+    if (lost > 0) {
+      console.error(`${lost} event(s) could not be delivered to MetaForger and are lost.`);
+    }
+    process.exit(exitCode);
+  };
+  process.on('SIGTERM', () => void stop('SIGTERM', 0));
+  process.on('SIGINT', () => void stop('SIGINT', 0));
+  // Discord ended the session for good; only a new process can start another.
+  client.on(Events.Invalidated, () => void stop('Discord invalidated the session', 1));
+
+  await client.login(config.token);
+
+  if (applicationId && guildId) {
+    try {
+      await new REST().setToken(config.token).put(Routes.applicationGuildCommands(applicationId, guildId), {
+        body: commandDefinitions,
+      });
+    } catch (error) {
+      // Role sync does not depend on the commands, and those registered earlier keep working.
+      console.error('Could not register the slash commands:', messageOf(error));
+    }
+  } else {
+    console.warn('Slash commands are not registered (DISCORD_APPLICATION_ID or DISCORD_GUILD_ID missing).');
+  }
+}
+
+main().catch((error: unknown) => {
+  const message = messageOf(error);
+  console.error(`The bot could not start: ${message}`);
+  if (/disallowed intents/i.test(message)) {
+    console.error('Turn on "Server Members Intent" for the bot in the Discord Developer Portal.');
+  }
+  process.exit(1);
+});

@@ -194,11 +194,17 @@ class SupportTicketEventExtractor
 
     private function stringFrom(object $object, string $property): ?string
     {
-        if (! isset($object->{$property}) || ! is_string($object->{$property})) {
+        $value = $object->{$property} ?? null;
+
+        if ($value instanceof \BackedEnum) {
+            $value = (string) $value->value;
+        }
+
+        if (! is_string($value)) {
             return null;
         }
 
-        $value = trim($object->{$property});
+        $value = trim($value);
 
         return $value === '' ? null : $value;
     }

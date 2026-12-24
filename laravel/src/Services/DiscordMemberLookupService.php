@@ -4,11 +4,12 @@ namespace MetaForge\Discord\Services;
 
 use Illuminate\Database\Eloquent\Model;
 use MetaForge\Discord\Models\DiscordRoleMapping;
+use MetaForge\Discord\Support\DiscordSnowflake;
 
 class DiscordMemberLookupService
 {
     /**
-     * @return array{linked: bool, user?: array{id: int, name: string, email?: string}, discord_user_id: string}
+     * @return array{linked: bool, user?: array{id: int, name: string}, discord_user_id: string}
      */
     public function linkStatus(string $discordUserId): array
     {
@@ -26,8 +27,7 @@ class DiscordMemberLookupService
             'discord_user_id' => $discordUserId,
             'user' => [
                 'id' => (int) $user->getKey(),
-                'name' => (string) ($user->name ?? $user->getAttribute('name') ?? ''),
-                'email' => $user->getAttribute('email') !== null ? (string) $user->email : null,
+                'name' => $this->displayName($user),
             ],
         ];
     }
@@ -65,7 +65,22 @@ class DiscordMemberLookupService
         ];
     }
 
-    private function findUserByDiscordId(string $discordUserId): ?Model
+    /**
+     * The Discord account linked to a user, if there is one.
+     */
+    public function discordIdForUser(int|string $userId): ?string
+    {
+        $socialClass = config('discord.social_account_model');
+
+        $id = $socialClass::query()
+            ->where('provider', (string) config('discord.social_provider'))
+            ->where('user_id', $userId)
+            ->value('provider_id');
+
+        return DiscordSnowflake::isValid((string) $id) ? (string) $id : null;
+    }
+
+    public function findUserByDiscordId(string $discordUserId): ?Model
     {
         $socialClass = config('discord.social_account_model');
         $provider = (string) config('discord.social_provider');
@@ -81,5 +96,21 @@ class DiscordMemberLookupService
         }
 
         return $userClass::query()->find($account->user_id);
+    }
+
+    /**
+     * What the site calls the user. MetaForger's users have a nickname and no name.
+     */
+    private function displayName(Model $user): string
+    {
+        $attributes = $user->getAttributes();
+
+        foreach (['name', 'nickname', 'username'] as $key) {
+            if (is_string($attributes[$key] ?? null) && $attributes[$key] !== '') {
+                return $attributes[$key];
+            }
+        }
+
+        return '';
     }
 }
