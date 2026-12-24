@@ -1,4 +1,4 @@
-.PHONY: setup setup-check bot-install bot-dev bot-build bot-start docker-up docker-down test
+.PHONY: setup setup-check setup-check-bot bot-install bot-dev bot-build bot-start docker-up docker-down test
 
 setup: bot-install setup-check
 	@echo "Ready: configure bot/.env and MetaForge .env, then npm run dev (bot) and php artisan discord:ping (app)."
@@ -29,4 +29,4 @@ docker-down:
 
 test:
 	cd laravel && composer test
-	cd bot && npm run typecheck
+	cd bot && npm run typecheck && npm test

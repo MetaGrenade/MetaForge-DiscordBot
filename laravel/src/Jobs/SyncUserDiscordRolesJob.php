@@ -3,7 +3,7 @@
 namespace MetaForge\Discord\Jobs;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -11,18 +11,22 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use MetaForge\Discord\Jobs\Concerns\RetriesDiscordWork;
+use MetaForge\Discord\Jobs\Middleware\HandleDiscordApiErrors;
 use MetaForge\Discord\Models\DiscordSyncFailure;
+use MetaForge\Discord\Services\RoleSyncService;
 use MetaForge\Discord\Support\DiscordObservability;
 use MetaForge\Discord\Support\DiscordStructuredLog;
-use MetaForge\Discord\Services\RoleSyncService;
 
-class SyncUserDiscordRolesJob implements ShouldBeUnique, ShouldQueue
+/**
+ * Unique until it starts, not until it ends: a role that changes while the job is already reading them needs a job of its own.
+ */
+class SyncUserDiscordRolesJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, Queueable, RetriesDiscordWork, SerializesModels;
 
-    public int $tries = 3;
-
-    public int $uniqueFor = 300;
+    /** As long as a job may wait for its turn (RetriesDiscordWork). */
+    public int $uniqueFor = 21600;
 
     /**
      * @param  class-string<Model>  $userClass
@@ -42,12 +46,11 @@ class SyncUserDiscordRolesJob implements ShouldBeUnique, ShouldQueue
      */
     public function middleware(): array
     {
-        $middleware = [
+        return [
             new RateLimited('discord-api'),
-            (new WithoutOverlapping($this->uniqueId()))->expireAfter(120),
+            (new WithoutOverlapping($this->uniqueId()))->releaseAfter(10)->expireAfter(120),
+            new HandleDiscordApiErrors,
         ];
-
-        return $middleware;
     }
 
     public function handle(RoleSyncService $sync): void
@@ -112,6 +115,7 @@ class SyncUserDiscordRolesJob implements ShouldBeUnique, ShouldQueue
 
     public static function dispatchForUser(Model $user): void
     {
-        dispatch(new self($user->getKey(), $user::class));
+        // After the transaction that changes the roles, and a moment later: replacing a user's roles takes the old ones away first.
+        dispatch(new self((int) $user->getKey(), $user::class))->afterCommit()->delay(3);
     }
 }

@@ -32,8 +32,13 @@ class DiscordApiClient
     {
         $response = $this->send(fn (): Response => $this->request()->get("/guilds/{$guildId}/members/{$userId}"));
 
+        // Only when it is the member that is unknown. A wrong guild id is a 404 as well, and is not "everybody has left".
         if ($response->status() === 404) {
-            return null;
+            $code = $response->json('code');
+
+            if ($code === null || in_array((int) $code, [DiscordApiException::UNKNOWN_MEMBER, DiscordApiException::UNKNOWN_USER], true)) {
+                return null;
+            }
         }
 
         return $this->decode($response);
@@ -102,6 +107,18 @@ class DiscordApiClient
         return $this->decode($response);
     }
 
+    /**
+     * Open (or find) the direct message channel with a user.
+     *
+     * @return array<string, mixed>
+     */
+    public function createDirectMessageChannel(string $userId): array
+    {
+        $response = $this->send(fn (): Response => $this->request()->post('/users/@me/channels', ['recipient_id' => $userId]));
+
+        return $this->decode($response);
+    }
+
     private function request(): PendingRequest
     {
         if (! $this->botToken) {
@@ -132,6 +149,8 @@ class DiscordApiClient
                                     'Discord API rate limited (Retry-After: '.$retryAfter.' seconds exceeds cap of '.$retryMaxWait.' seconds).',
                                     429,
                                     is_array($response->json()) ? $response->json() : null,
+                                    null,
+                                    (int) ceil((float) $retryAfter),
                                 );
                             }
 
@@ -196,6 +215,8 @@ class DiscordApiClient
             $errorMessage,
             $response->status(),
             is_array($json) ? $json : null,
+            null,
+            is_numeric($response->header('Retry-After')) ? (int) ceil((float) $response->header('Retry-After')) : null,
         );
     }
 }

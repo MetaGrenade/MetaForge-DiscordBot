@@ -31,9 +31,10 @@ return [
     | Multi-guild registry (phase 5 foundation)
     |--------------------------------------------------------------------------
     |
-    | When the discord_guilds table has enabled rows, inbound events are accepted
-    | for any registered guild. Outbound role sync still uses the primary guild
-    | (DISCORD_GUILD_ID, or the row marked is_primary when env is empty).
+    | Inbound events are accepted for DISCORD_GUILD_ID and for every enabled row
+    | of the discord_guilds table, and for no other guild. Outbound role sync
+    | uses the primary guild (DISCORD_GUILD_ID, or the row marked is_primary
+    | when env is empty).
     |
     */
 
@@ -61,6 +62,12 @@ return [
 
     'role_sync_enabled' => (bool) env('DISCORD_ROLE_SYNC_ENABLED', true),
 
+    // Sync a user as soon as their roles change. Switches spatie/laravel-permission's role events on while a bot token is set.
+    'role_sync_on_change' => (bool) env('DISCORD_ROLE_SYNC_ON_CHANGE', true),
+
+    // Take the mapped Discord roles from an account that is unlinked, or whose user is deleted.
+    'revoke_roles_on_unlink' => (bool) env('DISCORD_REVOKE_ROLES_ON_UNLINK', true),
+
     /*
     |--------------------------------------------------------------------------
     | Role sync (Discord → app, phase 3)
@@ -78,6 +85,9 @@ return [
     'sync_from_discord_enabled' => (bool) env('DISCORD_SYNC_FROM_DISCORD_ENABLED', true),
 
     'inbound_conflict_policy' => env('DISCORD_INBOUND_CONFLICT_POLICY', 'discord_wins'),
+
+    // Whoever leaves the server lacks its roles, and loses the site roles that are synced from them.
+    'sync_from_discord_on_leave' => (bool) env('DISCORD_SYNC_FROM_DISCORD_ON_LEAVE', true),
 
     'inbound_sync_queue' => (bool) env('DISCORD_INBOUND_SYNC_QUEUE', true),
 
@@ -99,6 +109,11 @@ return [
 
     'schedule_stale_sync' => (bool) env('DISCORD_SCHEDULE_STALE_SYNC', true),
 
+    // Days to keep sync runs and resolved failures (discord:prune). 0 keeps them for good.
+    'retention_days' => (int) env('DISCORD_RETENTION_DAYS', 30),
+
+    'schedule_prune' => (bool) env('DISCORD_SCHEDULE_PRUNE', true),
+
     'social_provider' => env('DISCORD_SOCIAL_PROVIDER', 'discord'),
 
     /*
@@ -108,6 +123,14 @@ return [
     */
 
     'default_webhook_url' => env('DISCORD_WEBHOOK_URL'),
+
+    /*
+    | How a DiscordNotifiableNotification reaches the member who opted in:
+    |   dm      — a direct message from the bot to their linked Discord account.
+    |   webhook — a post to the default webhook, where everybody in that channel
+    |             reads it. Only for a channel where that is acceptable.
+    */
+    'personal_notification_delivery' => env('DISCORD_PERSONAL_NOTIFICATION_DELIVERY', 'dm'),
 
     /*
     |--------------------------------------------------------------------------
@@ -130,15 +153,16 @@ return [
     'admin_route_prefix' => env('DISCORD_ADMIN_ROUTE_PREFIX', 'discord/admin'),
 
     /*
-    | Host apps MUST add authentication/authorization middleware (e.g. auth:sanctum,
-    | can:manage-discord) — the package ships with api-only defaults so routes fail
-    | open until the host locks them down. See docs/security.md.
+    | Closed until the host opens them: no app defines the ability "manage-discord"
+    | by itself, and an ability nobody defined is refused. Define it, or name your
+    | own middleware here. Whatever is listed, a signed-in user is required.
+    | See docs/security.md.
     */
-    'admin_middleware' => ['api'],
+    'admin_middleware' => ['web', 'auth', 'can:manage-discord'],
 
     'user_route_prefix' => env('DISCORD_USER_ROUTE_PREFIX', 'discord/user'),
 
-    'user_middleware' => ['api'],
+    'user_middleware' => ['web', 'auth'],
 
     /*
     |--------------------------------------------------------------------------
@@ -146,7 +170,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Fully-qualified event class names from the host MetaForge app. When fired,
-    | a thin job posts to DISCORD_WEBHOOK_URL (stub until thread mirroring lands).
+    | the ticket's activity is mirrored to the staff channel or webhook below.
     |
     */
 
@@ -165,6 +189,9 @@ return [
 
     'support_ticket_thread_auto_archive_minutes' => (int) env('DISCORD_SUPPORT_TICKET_THREAD_AUTO_ARCHIVE', 1440),
 
+    // Read by the staff command /ticket.
+    'support_ticket_model' => env('DISCORD_SUPPORT_TICKET_MODEL', 'App\\Models\\SupportTicket'),
+
     'support_ticket_url_template' => env('DISCORD_SUPPORT_TICKET_URL_TEMPLATE'),
 
     'support_ticket_excerpt_max' => (int) env('DISCORD_SUPPORT_TICKET_EXCERPT_MAX', 280),
@@ -174,9 +201,10 @@ return [
         explode(',', (string) env('DISCORD_SUPPORT_STAFF_ROLE_IDS', '')),
     ))),
 
+    // A linked user needs one of these permissions to use the staff commands. Their roles are looked at only when this is empty.
     'support_staff_permissions' => array_values(array_filter(array_map(
         trim(...),
-        explode(',', (string) env('DISCORD_SUPPORT_STAFF_PERMISSIONS', '')),
+        explode(',', (string) env('DISCORD_SUPPORT_STAFF_PERMISSIONS', 'support.acp.view')),
     ))),
 
     'support_staff_spatie_roles' => array_values(array_filter(array_map(
@@ -237,6 +265,8 @@ return [
     'forum_crosspost_url_template' => env('DISCORD_FORUM_CROSSPOST_URL_TEMPLATE'),
 
     'forum_rss_url' => env('DISCORD_FORUM_RSS_URL'),
+
+    'schedule_forum_rss_sync' => (bool) env('DISCORD_SCHEDULE_FORUM_RSS_SYNC', true),
 
     /*
     |--------------------------------------------------------------------------

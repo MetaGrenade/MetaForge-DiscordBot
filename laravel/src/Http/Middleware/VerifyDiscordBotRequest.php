@@ -4,6 +4,7 @@ namespace MetaForge\Discord\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
 class VerifyDiscordBotRequest
@@ -23,8 +24,8 @@ class VerifyDiscordBotRequest
             abort(401, 'Missing bot signature headers.');
         }
 
-        $skew = (int) config('discord.webhook_max_skew_seconds');
-        if (abs(time() - (int) $timestamp) > $skew) {
+        $skew = max(1, (int) config('discord.webhook_max_skew_seconds'));
+        if (! ctype_digit($timestamp) || abs(time() - (int) $timestamp) > $skew) {
             abort(401, 'Bot request timestamp is outside the allowed window.');
         }
 
@@ -32,6 +33,12 @@ class VerifyDiscordBotRequest
 
         if (! hash_equals($expected, $signature)) {
             abort(401, 'Invalid bot signature.');
+        }
+
+        // A captured request stays valid for the whole window, so each signature is good once. The gateway bot puts a new request_id in
+        // every body it signs, which makes two honest requests differ even in the same second. A timestamp can be up to $skew ahead.
+        if (! Cache::add('discord:bot-signature:'.$expected, true, 2 * $skew)) {
+            abort(409, 'This bot request was already received.');
         }
 
         return $next($request);

@@ -32,6 +32,8 @@ class DiscordSyncFailure extends Model
     }
 
     /**
+     * Record a failure. A member has one open row for each operation: failing again updates it and counts up its attempts.
+     *
      * @param  array<string, mixed>  $payload
      */
     public static function record(
@@ -42,16 +44,41 @@ class DiscordSyncFailure extends Model
         ?string $guildId = null,
         array $payload = [],
     ): self {
-        return self::query()->create([
+        $failure = $userId === null && $discordUserId === null ? null : self::query()
+            ->whereNull('resolved_at')
+            ->where('operation', $operation)
+            ->where('user_id', $userId)
+            ->where('discord_user_id', $discordUserId)
+            ->where('guild_id', $guildId)
+            ->first();
+
+        $failure ??= new self([
             'operation' => $operation,
             'user_id' => $userId,
             'discord_user_id' => $discordUserId,
             'guild_id' => $guildId,
-            'payload' => $payload === [] ? null : $payload,
-            'error' => $error,
-            'attempts' => 1,
-            'last_failed_at' => now(),
         ]);
+
+        $failure->fill([
+            'payload' => $payload === [] ? null : $payload,
+            'error' => mb_substr($error, 0, 2000),
+            'attempts' => (int) $failure->attempts + 1,
+            'last_failed_at' => now(),
+        ])->save();
+
+        return $failure;
+    }
+
+    /**
+     * The operation has worked for this user since, so what failed before is settled.
+     */
+    public static function resolveOpen(string $operation, int $userId): void
+    {
+        self::query()
+            ->whereNull('resolved_at')
+            ->where('operation', $operation)
+            ->where('user_id', $userId)
+            ->update(['resolved_at' => now()]);
     }
 
     public function markResolved(): void

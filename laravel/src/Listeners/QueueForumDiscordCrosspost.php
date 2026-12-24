@@ -2,6 +2,7 @@
 
 namespace MetaForge\Discord\Listeners;
 
+use Illuminate\Support\Facades\Route;
 use MetaForge\Discord\Jobs\CrossPostForumItemJob;
 
 class QueueForumDiscordCrosspost
@@ -32,12 +33,8 @@ class QueueForumDiscordCrosspost
             return (bool) $event->isInitialThreadPost();
         }
 
-        if (! method_exists($event, 'thread') || ! method_exists($event, 'post')) {
-            return true;
-        }
-
-        $thread = $event->thread();
-        $post = $event->post();
+        $thread = method_exists($event, 'thread') ? $event->thread() : ($event->thread ?? null);
+        $post = method_exists($event, 'post') ? $event->post() : ($event->post ?? null);
 
         if (! is_object($thread) || ! is_object($post)) {
             return true;
@@ -119,7 +116,7 @@ class QueueForumDiscordCrosspost
         }
 
         $template = (string) config('discord.forum_crosspost_url_template', '');
-        if ($template === '') {
+        if ($template === '' && ! Route::has('forum.threads.show')) {
             return null;
         }
 
@@ -129,6 +126,11 @@ class QueueForumDiscordCrosspost
         }
 
         $threadSlug = isset($thread->slug) ? (string) $thread->slug : (string) ($thread->id ?? '');
+
+        // MetaForger's own address of a thread.
+        if ($template === '') {
+            return route('forum.threads.show', ['board' => $boardSlug, 'thread' => $threadSlug]);
+        }
 
         return str_replace(
             ['{board}', '{thread}', '{thread_id}'],

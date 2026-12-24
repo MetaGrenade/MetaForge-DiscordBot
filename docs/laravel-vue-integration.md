@@ -38,6 +38,8 @@ Request body for create/update:
 }
 ```
 
+Each site role and each Discord role can be mapped once. The server's @everyone role is refused. Both answer 422.
+
 Populate Spatie role names from your existing roles admin; use `discord-roles` to label Discord roles in the UI.
 
 ## 3. ACP — sync status and manual sync
@@ -55,6 +57,8 @@ Optional query/body for manual sync:
 - Default: queues `SyncUserDiscordRolesJob`
 - `?sync=1` — run immediately via `RoleSyncService`
 - `?dry_run=1` — compute only (with `sync=1`)
+
+`bot.online` and `bot.last_seen_at` in the summary say whether the gateway bot is there.
 
 Show `stale_linked_users` and `unresolved_failures` from status alongside the latest `discord_sync_runs` row.
 
@@ -124,7 +128,9 @@ class SupportTicketReplyNotification extends Notification implements DiscordNoti
 }
 ```
 
-Notifications without the interface behave as in phase 1 (no preference gate).
+A notification with this interface is for one member. It is sent to their linked Discord account as a direct message, and to nobody when they have none linked or do not accept messages from the server. `DISCORD_PERSONAL_NOTIFICATION_DELIVERY=webhook` sends it to the shared webhook (`DISCORD_WEBHOOK_URL`) instead, where everybody in that channel can read it.
+
+Notifications without the interface go to the webhook, without a preference check.
 
 Listen for `MetaForge\Discord\Events\UserDiscordNotificationPreferenceUpdated` if you need audit logs or analytics.
 

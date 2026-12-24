@@ -7,6 +7,8 @@ use Illuminate\Http\Request;
 use MetaForge\Discord\Jobs\NotifyDiscordSupportTicketJob;
 use MetaForge\Discord\Services\DiscordStaffAccessService;
 use MetaForge\Discord\Services\SupportTicketEventExtractor;
+use MetaForge\Discord\Services\SupportTicketSummaryService;
+use MetaForge\Discord\Support\DiscordSnowflake;
 
 class SupportTicketBotController
 {
@@ -18,7 +20,7 @@ class SupportTicketBotController
             'kind' => ['nullable', 'string', 'in:opened,reply,updated,closed'],
             'subject' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'string', 'max:64'],
-            'url' => ['nullable', 'string', 'max:2048'],
+            'url' => ['nullable', 'string', 'url:http,https', 'max:2048'],
             'excerpt' => ['nullable', 'string', 'max:500'],
             'user_id' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -33,12 +35,15 @@ class SupportTicketBotController
         return response()->json(['ok' => true, 'queued' => true]);
     }
 
-    public function summary(Request $request, DiscordStaffAccessService $staff): JsonResponse
-    {
+    public function summary(
+        Request $request,
+        DiscordStaffAccessService $staff,
+        SupportTicketSummaryService $tickets,
+    ): JsonResponse {
         $data = $request->validate([
-            'discord_user_id' => ['required', 'string', 'max:32'],
+            'discord_user_id' => ['required', 'string', DiscordSnowflake::RULE],
             'ticket_id' => ['required', 'integer', 'min:1'],
-            'member_role_ids' => ['nullable', 'array'],
+            'member_role_ids' => ['nullable', 'array', 'max:250'],
             'member_role_ids.*' => ['string', 'max:32'],
         ]);
 
@@ -49,13 +54,12 @@ class SupportTicketBotController
             return response()->json(['ok' => false, 'message' => 'Forbidden.'], 403);
         }
 
-        return response()->json([
-            'ok' => true,
-            'ticket_id' => (int) $data['ticket_id'],
-            'summary' => sprintf(
-                'Ticket #%d — open MetaForge ACP/support for full details (Discord mirror is staff-only metadata).',
-                (int) $data['ticket_id'],
-            ),
-        ]);
+        $summary = $tickets->summarize((int) $data['ticket_id']);
+
+        if ($summary === null) {
+            return response()->json(['ok' => false, 'message' => 'There is no ticket with that number.'], 404);
+        }
+
+        return response()->json(['ok' => true, 'ticket_id' => (int) $data['ticket_id'], 'summary' => $summary]);
     }
 }

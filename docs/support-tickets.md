@@ -21,8 +21,10 @@ DISCORD_SUPPORT_TICKET_URL_TEMPLATE="${APP_URL}/acp/support/tickets/{id}"
 
 # Staff slash command `/ticket` (bot → Laravel):
 DISCORD_SUPPORT_STAFF_ROLE_IDS=111,222
-# and/or linked MetaForge users with Spatie roles:
-DISCORD_SUPPORT_STAFF_SPATIE_ROLES=admin,moderator
+# and/or linked MetaForge users with one of these permissions (this is the default):
+DISCORD_SUPPORT_STAFF_PERMISSIONS=support.acp.view
+# The model that /ticket reads (this is the default):
+DISCORD_SUPPORT_TICKET_MODEL=App\\Models\\SupportTicket
 ```
 
 ## Wiring MetaForge events
@@ -66,7 +68,9 @@ When `DISCORD_SUPPORT_TICKET_THREAD_PER_TICKET=true` and a **channel ID** is set
 
 1. First activity posts a starter embed in the channel.
 2. Laravel creates a Discord thread named `ticket-{id}` via the bot token.
-3. Later events post **into the thread** (`discord_support_ticket_threads` stores `thread_id`).
+3. Later events post **into the thread** (`discord_support_ticket_threads` stores `thread_id`). If somebody deleted the thread, a new one is made.
+
+The bot needs **Create Public Threads** and **Send Messages in Threads** in that channel.
 
 Webhook-only mode cannot create threads; use a channel + bot token.
 
@@ -76,13 +80,13 @@ The gateway bot registers `/ticket <id>` (guild-only). It calls:
 
 `POST /discord/bot/support-tickets/summary`
 
-with `discord_user_id`, `ticket_id`, and the member's Discord role IDs. Laravel returns a short summary when the caller passes [staff checks](security.md).
+with `discord_user_id`, `ticket_id`, and the member's Discord role IDs. Laravel returns the subject, status, priority and link of the ticket when the caller passes [staff checks](security.md).
 
 Restart the bot after deploy so slash commands refresh.
 
-## User notifications (unchanged)
+## User notifications
 
-End-user ticket replies still flow through `TicketReplied` + `DiscordNotifiableNotification` category `support_ticket_reply` — separate from staff channel mirroring.
+End-user ticket replies go to the member as a direct message from the bot. They flow through `TicketReplied` + `DiscordNotifiableNotification` category `support_ticket_reply` — separate from staff channel mirroring.
 
 ## Security
 

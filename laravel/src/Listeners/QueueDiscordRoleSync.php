@@ -5,28 +5,22 @@ namespace MetaForge\Discord\Listeners;
 use Illuminate\Database\Eloquent\Model;
 use MetaForge\Discord\Jobs\SyncUserDiscordRolesJob;
 use MetaForge\Discord\Support\OutboundDiscordRoleSyncGuard;
-use Spatie\Permission\Events\RoleAttached;
-use Spatie\Permission\Events\RoleDetached;
 
 class QueueDiscordRoleSync
 {
-    public function handleRoleAttached(RoleAttached $event): void
+    /**
+     * @param  object  $event  one of Spatie's role events, which carry the model whose roles changed
+     */
+    public function handle(object $event): void
     {
-        $this->queueFor($event->model);
-    }
+        $model = $event->model ?? null;
+        $userClass = (string) config('discord.user_model');
 
-    public function handleRoleDetached(RoleDetached $event): void
-    {
-        $this->queueFor($event->model);
-    }
-
-    private function queueFor(mixed $model): void
-    {
-        if (! $model instanceof Model) {
+        if (! $model instanceof Model || ! $model instanceof $userClass || $model->getKey() === null) {
             return;
         }
 
-        if ($model::class !== config('discord.user_model')) {
+        if (! config('discord.role_sync_enabled') || (string) config('discord.bot_token') === '') {
             return;
         }
 

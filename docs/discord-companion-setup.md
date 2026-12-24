@@ -36,12 +36,12 @@ Use one application for **OAuth login** and the **bot** (recommended), or separa
 
 - [ ] **Bot** tab → **Add Bot** → reset/copy **Bot Token** → MetaForge `DISCORD_BOT_TOKEN` and bot process `DISCORD_BOT_TOKEN` (same token).
 - [ ] **Privileged Gateway Intents**: enable **Server Members Intent** (required for member events and role-aware flows). **Message Content Intent** only if you add moderation/content features later.
-- [ ] Under **Bot → Permissions**, ensure the bot can **Manage Roles** (role sync). It must sit **below** the roles it assigns in the server role list.
+- [ ] Under **Bot → Permissions**, ensure the bot can **Manage Roles** (role sync). In the server's role list, its own role must stand **above** every role it assigns (Discord answers 403 otherwise) and should stand below staff roles that it does not manage.
 
 ### 1.4 Install bot + slash commands
 
 - [ ] **OAuth2 → URL Generator**: scopes **`bot`** + **`applications.commands`**.
-- [ ] Bot permissions (minimum): **Manage Roles**, **Send Messages**, **Use Slash Commands**, **View Channels** (expand later for moderation).
+- [ ] Bot permissions (minimum): **Manage Roles**, **Send Messages**, **Use Slash Commands**, **View Channels**; for a thread per support ticket also **Create Public Threads** and **Send Messages in Threads**.
 - [ ] Open the generated URL, select your **guild**, authorize.
 - [ ] Copy **Server ID** (Developer Mode: User Settings → App Settings → Advanced → Developer Mode, then right‑click server → Copy Server ID) → `DISCORD_GUILD_ID`.
 
@@ -127,7 +127,7 @@ Role sync and webhooks use Laravel queues when not run synchronously.
 
 - [ ] Run a queue worker (same driver as the rest of MetaForge — database, Redis, etc.): e.g. `php artisan queue:work`.
 - [ ] Run the scheduler: cron `* * * * * php artisan schedule:run` or `php artisan schedule:work` locally.
-- [ ] With `DISCORD_SCHEDULE_STALE_SYNC=true`, the package registers hourly `discord:sync-roles --stale`.
+- [ ] The package registers its own schedules: stale role sync (hourly), forum feed (every 15 minutes, if set up) and pruning (daily). See [operations.md](./operations.md#suggested-schedules).
 
 The **gateway bot does not require Redis**; only MetaForge’s queue configuration matters for jobs.
 
@@ -194,7 +194,7 @@ Validate bot env before start:
 - [ ] Bot shows **online** in the guild member list.
 - [ ] Run **`/ping`** in Discord → ephemeral reply: “MetaForger Discord bot is online.”
 - [ ] Link a test user via MetaForge **Discord OAuth**, then **`/link`** → shows linked account.
-- [ ] **`/roles`** → read-only Spatie + mapped Discord role IDs (after mappings exist).
+- [ ] **`/roles`** → site roles and the Discord roles they give (after mappings exist).
 
 ---
 
@@ -229,6 +229,9 @@ Details: [laravel-vue-integration.md § ACP — role mappings](https://github.co
 | `/link` “Could not reach MetaForge” | `METAFORGE_WEBHOOK_URL`, HTTPS, shared secret match, app reachable from bot host |
 | Slash commands missing | `DISCORD_APPLICATION_ID`, `DISCORD_GUILD_ID`, bot restarted, `applications.commands` scope on invite |
 | 401 on bot → Laravel routes | `DISCORD_BOT_SHARED_SECRET` ↔ `METAFORGE_WEBHOOK_SECRET`, clock skew |
+| Bot log: “MetaForger redirects this address” | `METAFORGE_WEBHOOK_URL` must be the final address (https, with or without www) |
+| Bot stops with “disallowed intents” | **Server Members Intent** in the Developer Portal |
+| 403 / “Missing Permissions” on role sync | The bot's role is below the role it should give, or lacks **Manage Roles** |
 
 For design decisions and phases, see [discord-bot-plan.md](./discord-bot-plan.md).
 

@@ -5,7 +5,12 @@ namespace MetaForge\Discord\Http\Controllers\Admin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\NotIn;
+use Illuminate\Validation\Rules\Unique;
 use MetaForge\Discord\Models\DiscordRoleMapping;
+use MetaForge\Discord\Support\DiscordGuildResolver;
+use MetaForge\Discord\Support\DiscordSnowflake;
 
 class RoleMappingController extends Controller
 {
@@ -21,8 +26,8 @@ class RoleMappingController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'spatie_role_name' => ['required', 'string', 'max:191'],
-            'discord_role_id' => ['required', 'string', 'max:32'],
+            'spatie_role_name' => ['required', 'string', 'max:191', $this->unused('spatie_role_name')],
+            'discord_role_id' => ['required', 'string', DiscordSnowflake::RULE, $this->notEveryone(), $this->unused('discord_role_id')],
             'sync_to_discord' => ['sometimes', 'boolean'],
             'sync_from_discord' => ['sometimes', 'boolean'],
         ]);
@@ -40,8 +45,10 @@ class RoleMappingController extends Controller
     public function update(Request $request, DiscordRoleMapping $roleMapping): JsonResponse
     {
         $data = $request->validate([
-            'spatie_role_name' => ['sometimes', 'string', 'max:191'],
-            'discord_role_id' => ['sometimes', 'string', 'max:32'],
+            'spatie_role_name' => ['sometimes', 'string', 'max:191', $this->unused('spatie_role_name', $roleMapping)],
+            'discord_role_id' => [
+                'sometimes', 'string', DiscordSnowflake::RULE, $this->notEveryone(), $this->unused('discord_role_id', $roleMapping),
+            ],
             'sync_to_discord' => ['sometimes', 'boolean'],
             'sync_from_discord' => ['sometimes', 'boolean'],
         ]);
@@ -56,5 +63,20 @@ class RoleMappingController extends Controller
         $roleMapping->delete();
 
         return response()->json(null, 204);
+    }
+
+    private function unused(string $column, ?DiscordRoleMapping $except = null): Unique
+    {
+        $rule = Rule::unique(DiscordRoleMapping::class, $column);
+
+        return $except === null ? $rule : $rule->ignore($except);
+    }
+
+    /**
+     * A guild's own id is also the id of its @everyone role. Synced from Discord, that would give the site role to every linked member.
+     */
+    private function notEveryone(): NotIn
+    {
+        return Rule::notIn(array_filter([app(DiscordGuildResolver::class)->primaryGuildId()]));
     }
 }

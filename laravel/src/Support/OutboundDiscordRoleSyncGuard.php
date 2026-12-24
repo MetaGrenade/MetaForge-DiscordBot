@@ -2,27 +2,29 @@
 
 namespace MetaForge\Discord\Support;
 
-use Illuminate\Support\Facades\Cache;
-
 /**
  * Suppresses app → Discord sync jobs while applying Discord → app role changes (avoids feedback loops).
+ *
+ * The role events it silences are raised synchronously, in the process that applies the change, so the flag lives in that process. A
+ * shared flag would also swallow a role change that staff make for the same user at that moment in another request.
  */
 class OutboundDiscordRoleSyncGuard
 {
-    private const CACHE_PREFIX = 'discord:suppress_outbound_sync:';
+    /** @var array<int, true> */
+    private static array $suppressed = [];
 
-    public static function suppress(int $userId, int $seconds = 30): void
+    public static function suppress(int $userId): void
     {
-        Cache::put(self::CACHE_PREFIX.$userId, true, $seconds);
+        self::$suppressed[$userId] = true;
     }
 
     public static function isSuppressed(int $userId): bool
     {
-        return Cache::get(self::CACHE_PREFIX.$userId) === true;
+        return isset(self::$suppressed[$userId]);
     }
 
     public static function clear(int $userId): void
     {
-        Cache::forget(self::CACHE_PREFIX.$userId);
+        unset(self::$suppressed[$userId]);
     }
 }

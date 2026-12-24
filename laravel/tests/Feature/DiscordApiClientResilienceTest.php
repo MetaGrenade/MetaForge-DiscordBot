@@ -5,9 +5,9 @@ namespace MetaForge\Discord\Tests\Feature;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use MetaForge\Discord\Models\DiscordRoleMapping;
 use MetaForge\Discord\Services\DiscordApiClient;
 use MetaForge\Discord\Services\DiscordApiException;
-use MetaForge\Discord\Models\DiscordRoleMapping;
 use MetaForge\Discord\Tests\TestCase;
 use MetaForge\Discord\Tests\TestSocialAccount;
 use MetaForge\Discord\Tests\TestUser;
@@ -19,7 +19,7 @@ class DiscordApiClientResilienceTest extends TestCase
     {
         parent::setUp();
 
-        config()->set('discord.admin_middleware', []);
+        $this->actingAs(TestUser::query()->create(['name' => 'Staff', 'email' => 'staff@example.test']));
         config()->set('discord.bot_token', 'test-token');
     }
 

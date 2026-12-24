@@ -2,7 +2,7 @@
 
 namespace MetaForge\Discord\Services;
 
-use Illuminate\Support\Facades\Log;
+use MetaForge\Discord\Support\DiscordMarkdown;
 
 class WelcomeMessageService
 {
@@ -39,21 +39,14 @@ class WelcomeMessageService
             [
                 $discordUserId,
                 isset($link['user']['id']) ? (string) $link['user']['id'] : '',
-                isset($link['user']['name']) ? (string) $link['user']['name'] : 'there',
+                DiscordMarkdown::plain($link['user']['name'] ?? '', 100) ?: 'there',
             ],
             $template,
         );
 
-        try {
-            $this->messenger->sendToChannel($channelId, [
-                'content' => mb_substr($content, 0, 2000),
-                'allowed_mentions' => ['users' => [$discordUserId]],
-            ]);
-        } catch (\Throwable $exception) {
-            Log::warning('Failed to send Discord welcome message.', [
-                'discord_user_id' => $discordUserId,
-                'exception' => $exception::class,
-            ]);
-        }
+        $this->messenger->sendToChannel($channelId, [
+            'content' => mb_substr($content, 0, 2000),
+            'allowed_mentions' => ['users' => [$discordUserId]],
+        ]);
     }
 }

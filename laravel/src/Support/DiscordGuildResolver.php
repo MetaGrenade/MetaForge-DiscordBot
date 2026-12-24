@@ -27,16 +27,14 @@ class DiscordGuildResolver
             return false;
         }
 
-        $registered = DiscordGuild::query()
-            ->where('enabled', true)
-            ->pluck('guild_id');
+        $enabled = DiscordGuild::query()->where('guild_id', $guildId)->value('enabled');
 
-        if ($registered->isEmpty()) {
-            $configured = (string) config('discord.guild_id');
-
-            return $configured === '' || $guildId === $configured;
+        if ($enabled !== null) {
+            return (bool) $enabled;
         }
 
-        return $registered->contains($guildId);
+        // The configured guild needs no row of its own. With no guild configured and none registered, no guild is ours: anybody can
+        // add a public bot to a server they own.
+        return $guildId === (string) config('discord.guild_id');
     }
 }
